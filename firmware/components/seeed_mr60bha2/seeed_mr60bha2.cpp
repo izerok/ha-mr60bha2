@@ -7,11 +7,24 @@
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
 
 namespace esphome {
 namespace seeed_mr60bha2 {
 
 static const char *const TAG = "seeed_mr60bha2";
+
+// ESPHome removed str_sprintf from core helpers; local equivalent.
+static std::string str_sprintf(const char *format, ...) {
+  char buffer[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(buffer, sizeof(buffer), format, args);
+  va_end(args);
+  return std::string(buffer);
+}
 static constexpr size_t MR60BHA2_MAX_LOG_BYTES = 96;
 static constexpr size_t MR60BHA2_MAX_FRAME_LENGTH = 128;
 static constexpr size_t MR60BHA2_TARGET_RECORD_LENGTH = 16;
