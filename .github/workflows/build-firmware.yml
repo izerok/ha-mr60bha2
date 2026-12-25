@@ -1,0 +1,30 @@
+name: build-firmware
+on:
+  push:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/build-firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+  workflow_dispatch:
+  release:
+    types: [published]
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build ESPHome firmware
+        uses: esphome/build-action@v8.2.0
+        id: esphome-build
+        with:
+          yaml-file: firmware/mr60bha2_esp32c6.yaml
+          version: stable
+          complete-manifest: true
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mr60bha2-firmware
+          path: ${{ steps.esphome-build.outputs.name }}
+          retention-days: 30

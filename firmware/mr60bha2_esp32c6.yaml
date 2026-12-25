@@ -1,0 +1,284 @@
+substitutions:
+  device_name: mr60bha2-demo
+  # 保持 friendly_name 为英文，有助于 Home Assistant 生成更稳定的实体 ID。
+  friendly_name: MR60BHA2 Demo
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+# Generic factory build: no credentials baked in. Provision Wi-Fi via
+# the fallback AP + captive portal, then adopt in ESPHome Device
+# Builder and set your own API encryption key there.
+api:
+  services:
+    - service: start_placement_check
+      then:
+        - lambda: "id(radar).start_placement_check();"
+    - service: calibrate_point
+      variables:
+        known_x: float
+        known_y: float
+      then:
+        - lambda: "id(radar).start_point_calibration(known_x, known_y);"
+
+ota:
+  - platform: esphome
+
+captive_portal:
+
+wifi:
+  ap:
+    ssid: "mr60bha2-setup"
+  # ESP32-C6 modem sleep stalls the ESPHome API (Seeed official fix).
+  power_save_mode: none
+
+# XIAO ESP32-C6 RF switch: GPIO3 LOW powers it, GPIO14 LOW selects the
+# built-in ceramic antenna (ALWAYS_OFF here = pin held LOW via inverted).
+switch:
+  - platform: gpio
+    pin:
+      number: GPIO3
+      inverted: true
+    name: "RF Switch Power"
+    restore_mode: ALWAYS_ON
+    internal: true
+  - platform: gpio
+    pin:
+      number: GPIO14
+      inverted: true
+    name: "Built-in Antenna"
+    restore_mode: ALWAYS_ON
+    internal: true
+
+external_components:
+  - source:
+      type: local
+      path: ./components
+    components: [seeed_mr60bha2]
+
+i2c:
+  sda: GPIO22
+  scl: GPIO23
+  scan: true
+  id: bus_a
+
+uart:
+  id: uart_bus
+  baud_rate: 115200
+  rx_pin: GPIO17
+  tx_pin: GPIO16
+  parity: NONE
+  stop_bits: 1
+
+seeed_mr60bha2:
+  id: radar
+  uart_id: uart_bus
+  vital_timeout: 5s
+  target_publish_interval: 500ms
+  phase_publish_interval: 250ms
+  presence_hold: 2s
+  vital_smoothing_alpha: 0.35
+  vital_max_distance_cm: 160
+  self_check_empty_duration: 30s
+  self_check_occupied_duration: 60s
+  # Status/hint text language. HA entity names stay as written in YAML;
+  # pick the dashboard file matching your HA language.
+  language: zh
+  # x_offset: 0.0  # metres, from point calibration dx
+  # y_offset: 0.0  # metres, from point calibration dy
+
+binary_sensor:
+  - platform: seeed_mr60bha2
+    mr60bha2_id: radar
+    has_target:
+      name: "Has Target"
+      id: radar_has_target
+    primary_target_active:
+      name: "Primary Target Active"
+      id: radar_primary_active
+    target_1_active:
+      name: "Target 1 Active"
+      id: radar_target_1_active
+    target_2_active:
+      name: "Target 2 Active"
+      id: radar_target_2_active
+    target_3_active:
+      name: "Target 3 Active"
+      id: radar_target_3_active
+
+  - platform: template
+    name: "In Bed Zone"
+    lambda: |-
+      if (!id(radar_primary_active).state) {
+        return false;
+      }
+      const float x = id(radar_primary_x).state;
+      const float y = id(radar_primary_y).state;
+      return x >= -0.65f && x <= 0.65f && y >= 0.25f && y <= 1.20f;
+
+  - platform: template
+    name: "Bed Left Zone"
+    lambda: |-
+      if (!id(radar_primary_active).state) {
+        return false;
+      }
+      const float x = id(radar_primary_x).state;
+      const float y = id(radar_primary_y).state;
+      return x >= -0.65f && x < 0.0f && y >= 0.25f && y <= 1.20f;
+
+  - platform: template
+    name: "Bed Right Zone"
+    lambda: |-
+      if (!id(radar_primary_active).state) {
+        return false;
+      }
+      const float x = id(radar_primary_x).state;
+      const float y = id(radar_primary_y).state;
+      return x > 0.0f && x <= 0.65f && y >= 0.25f && y <= 1.20f;
+
+sensor:
+  - platform: seeed_mr60bha2
+    mr60bha2_id: radar
+    breath_rate:
+      name: "Breath Rate"
+      id: radar_breath_rate
+    heart_rate:
+      name: "Heart Rate"
+      id: radar_heart_rate
+    distance:
+      name: "Vital Distance"
+      id: radar_vital_distance
+    num_targets:
+      name: "Target Count"
+      id: radar_target_count
+    total_phase:
+      name: "Total Phase"
+      id: radar_total_phase
+    breath_phase:
+      name: "Breath Phase"
+      id: radar_breath_phase
+    heart_phase:
+      name: "Heart Phase"
+      id: radar_heart_phase
+    placement_score:
+      name: "Placement Score"
+    placement_progress:
+      name: "Placement Progress"
+    ghost_rate:
+      name: "Ghost Rate"
+    vital_validity:
+      name: "Vital Validity"
+    angle_offset:
+      name: "Angle Offset"
+    target_jitter:
+      name: "Target Jitter"
+    calibration_error:
+      name: "Calibration Error"
+
+    primary_target:
+      x:
+        name: "Primary Target X"
+        id: radar_primary_x
+      y:
+        name: "Primary Target Y"
+        id: radar_primary_y
+      distance:
+        name: "Primary Target Distance"
+        id: radar_primary_distance
+      angle:
+        name: "Primary Target Angle"
+      doppler_index:
+        name: "Primary Target Doppler Index"
+      cluster_index:
+        name: "Primary Target Cluster Index"
+
+    target_1:
+      x:
+        name: "Target 1 X"
+      y:
+        name: "Target 1 Y"
+      distance:
+        name: "Target 1 Distance"
+      angle:
+        name: "Target 1 Angle"
+      doppler_index:
+        name: "Target 1 Doppler Index"
+      cluster_index:
+        name: "Target 1 Cluster Index"
+
+    target_2:
+      x:
+        name: "Target 2 X"
+      y:
+        name: "Target 2 Y"
+      distance:
+        name: "Target 2 Distance"
+      angle:
+        name: "Target 2 Angle"
+      doppler_index:
+        name: "Target 2 Doppler Index"
+      cluster_index:
+        name: "Target 2 Cluster Index"
+
+    target_3:
+      x:
+        name: "Target 3 X"
+      y:
+        name: "Target 3 Y"
+      distance:
+        name: "Target 3 Distance"
+      angle:
+        name: "Target 3 Angle"
+      doppler_index:
+        name: "Target 3 Doppler Index"
+      cluster_index:
+        name: "Target 3 Cluster Index"
+
+text_sensor:
+  - platform: seeed_mr60bha2
+    mr60bha2_id: radar
+    targets_json:
+      name: "Targets JSON"
+      id: radar_targets_json
+    placement_status:
+      name: "Placement Status"
+    placement_hint:
+      name: "Placement Hint"
+
+  - platform: template
+    name: "Position Label"
+    update_interval: 1s
+    lambda: |-
+      if (!id(radar_primary_active).state) {
+        return {"away"};
+      }
+      const float x = id(radar_primary_x).state;
+      const float y = id(radar_primary_y).state;
+      if (y < 0.25f || y > 1.20f) {
+        return {"outside_bed"};
+      }
+      if (x < -0.20f) {
+        return {"bed_left"};
+      }
+      if (x > 0.20f) {
+        return {"bed_right"};
+      }
+      return {"bed_center"};
+
+button:
+  - platform: template
+    name: "Placement Self-Check"
+    icon: "mdi:radar"
+    on_press:
+      - lambda: "id(radar).start_placement_check();"
